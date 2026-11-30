@@ -1,0 +1,64 @@
+/* The translated text field (Components/Shared/I18nTextField.razor): a tab for each language above one box. */
+.app-i18n-field { width: 100%; }
+
+.app-i18n-tabs {
+    display: flex;
+    gap: 2px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--app-border, #E9E4DC);
+}
+
+.app-i18n-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--app-muted, #716B65);
+    font: inherit;
+    cursor: pointer;
+}
+
+.app-i18n-tab:hover { color: var(--app-text, #2D2926); }
+
+.app-i18n-tab[aria-selected="true"] {
+    color: var(--app-primary, #A62B28);
+    border-bottom-color: var(--app-primary, #A62B28);
+    font-weight: 600;
+}
+
+.app-i18n-tab:focus-visible {
+    outline: 2px solid var(--app-focus-ring, rgba(166, 43, 40, .35));
+    outline-offset: -2px;
+    border-radius: 4px;
+}
+
+.app-i18n-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--app-border, #E9E4DC);
+}
+
+.app-i18n-dot-filled { background: #3E8E5A; }
+.app-i18n-dot-required { background: #B7791F; }
+html[data-theme="dark"] .app-i18n-dot-filled { background: #5DB37C; }
+html[data-theme="dark"] .app-i18n-dot-required { background: #D8A24A; }
+
+/* The state is also in text, for a screen reader, because a colour alone is not enough. */
+.app-i18n-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* The translate button sits at the end of the tab strip. */
+.app-i18n-translate {
+    margin-left: auto;
+    align-self: center;
+}

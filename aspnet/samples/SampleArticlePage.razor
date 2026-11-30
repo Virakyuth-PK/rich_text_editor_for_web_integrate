@@ -1,0 +1,77 @@
+@page "/sample-articles/new"
+@* SAMPLE: a page with a translated rich text (Body) and a single rich text (Note). Copy it, rename it, and change the service calls.
+   The three things to remember are the same in every page:
+     1. UploadScope names the place (see SampleScopes in SampleArticleService.cs).
+     2. Save: FlushAsync() first (it uploads the pictures), then the service call.
+     3. Cancel and leaving the page: DiscardAsync() (it forgets the pictures that were not saved). *@
+@implements IAsyncDisposable
+@inject ISampleArticleService Articles
+@inject IMessageService Messages
+@inject NavigationManager Navigation
+
+<PageTitle>New sample article</PageTitle>
+
+<div class="app-page-body">
+    <h2>New sample article</h2>
+
+    <Form Model="form" Layout="FormLayout.Vertical">
+        <I18nTextField Label="Title" Required @bind-Value="form.Title" />
+
+        @* English, Khmer and Chinese: language tabs, one editor each, Translate with Google and Copy in the tab row. *@
+        <I18nHtmlField @ref="bodyField" Label="Body" Required UploadScope="@SampleScopes.Article" Height="320" @bind-Value="form.BodyHtml"
+                       Tooltip="Pictures are stored as private files when the article is saved." />
+
+        @* One language only. *@
+        <FormItem Label="Internal note">
+            <HtmlEditor @ref="noteEditor" UploadScope="@SampleScopes.Article" Height="160" @bind-Value="form.NoteHtml" />
+        </FormItem>
+    </Form>
+
+    <Button OnClick="Cancel">Cancel</Button>
+    <Button Type="@ButtonType.Primary" Loading="saving" OnClick="Save">Save</Button>
+</div>
+
+@code {
+    private SampleArticleSave form = new();
+    private I18nHtmlField? bodyField;
+    private HtmlEditor? noteEditor;
+    private bool saving;
+
+    private async Task Save()
+    {
+        saving = true;
+        try
+        {
+            // 1. Upload the pictures chosen in the editors. A failed upload stops the save, and the person can try again.
+            if (bodyField is not null && await bodyField.FlushAsync() is { } bodyError) { Messages.Error(bodyError); return; }
+            if (noteEditor is not null && await noteEditor.FlushAsync() is { } noteError) { Messages.Error(noteError); return; }
+
+            // 2. Save. The service turns the token links of the pictures into stored links (see SampleArticleService).
+            await Articles.CreateAsync(form);
+
+            await DiscardAllAsync();
+            Messages.Success("Saved.");
+            Navigation.NavigateTo("/sample-articles");
+        }
+        finally { saving = false; }
+    }
+
+    private async Task Cancel()
+    {
+        await DiscardAllAsync();
+        Navigation.NavigateTo("/sample-articles");
+    }
+
+    // 3. Forget the pictures that were never saved. Both editors share one list, so one call is enough; both are shown for clarity.
+    private async Task DiscardAllAsync()
+    {
+        if (bodyField is not null) await bodyField.DiscardAsync();
+        if (noteEditor is not null) await noteEditor.DiscardAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await DiscardAllAsync(); }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException) { }
+    }
+}

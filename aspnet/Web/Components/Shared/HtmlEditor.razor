@@ -1,0 +1,138 @@
+@* The rich text editor of the portal, for ONE text. Use it anywhere a person writes formatted text (a light editor in wwwroot/js/html-editor.js, built on the editing of the browser).
+     <HtmlEditor @ref="editor" UploadScope="help" @bind-Value="text" />
+   - Value is the HTML. It is the starting text when the editor opens, and it follows what the person writes.
+   - Pictures are chosen from the computer and shown at once, but they are NOT uploaded while the person writes. Call FlushAsync() when the form is
+     saved: it uploads them as private files (a token link each) and gives the HTML with the links. DiscardAsync() drops them when the person cancels.
+     Before the HTML is stored, turn the token links into stored ones: StoredFileHtml.ToStored(html, signer).
+   - UploadScope says the place (see EditorFileScopes): which permission may upload and which folder holds the files.
+   - The Copy button copies the text to the clipboard. For a text in several languages use I18nHtmlField, which holds one HtmlEditor per language. *@
+@using MAM.SuperAppCustomer.Web.Infrastructure
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject IMessageService Messages
+
+<div class="app-html-editor-wrap">
+    @if (failed)
+    {
+        <Alert Type="@AlertType.Error" Message="The editor could not load. Reload the page and try again." ShowIcon="true" />
+    }
+    else if (!ready)
+    {
+        <p class="app-muted">Loading the editor...</p>
+    }
+    else
+    {
+        @if (ShowCopy)
+        {
+            <div class="app-html-editor-bar">
+                <Button Size="@ButtonSize.Small" OnClick="CopyAsync"><Icon Type="copy" /> Copy</Button>
+            </div>
+        }
+        @* The script builds the editor inside this box. Blazor must not touch what is inside, so the box stays empty here. *@
+        <div id="@holderId" class="app-html-editor" data-lang="@Language"></div>
+    }
+</div>
+
+@code {
+    private readonly string holderId = "html-editor-" + Guid.NewGuid().ToString("N");
+    private DotNetObjectReference<HtmlEditor>? self;
+    private bool ready, failed, created;
+    private string current = "";
+
+    /// <summary>Where the text belongs, for the upload permission and folder. See EditorFileScopes.</summary>
+    [Parameter, EditorRequired] public string UploadScope { get; set; } = "";
+    /// <summary>The height of the editor in pixels.</summary>
+    [Parameter] public int Height { get; set; } = 320;
+    /// <summary>False when the page puts its own Copy button elsewhere and calls <see cref="CopyAsync"/>.</summary>
+    [Parameter] public bool ShowCopy { get; set; } = true;
+    /// <summary>The language of this text (en, km, zh), or null. The editor remembers the text selected in it under this name (see I18nHtmlField, Translate).</summary>
+    [Parameter] public string? Language { get; set; }
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    /// <summary>A picture was chosen in this editor: its address in the browser and its file name. I18nHtmlField puts it in the other languages too.</summary>
+    [Parameter] public EventCallback<(string Url, string Name)> PictureAdded { get; set; }
+
+    private sealed record FlushResult(string Html, string? Error);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender)
+            {
+                await JS.InvokeVoidAsync("appHtmlEditor.load", EditorFileEndpoints.UrlFor(UploadScope));
+                ready = true;
+                StateHasChanged();
+                return;
+            }
+            // The box is in the page now: build the editor with the starting text.
+            if (ready && !failed && !created)
+            {
+                created = true;
+                current = Value ?? "";
+                self ??= DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("appHtmlEditor.create", holderId, self, current, Height);
+            }
+        }
+        catch (JSException exception)
+        {
+            failed = true;
+            Console.Error.WriteLine(exception.Message);
+            StateHasChanged();
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    /// <summary>Called by the editor script when the text changes.</summary>
+    [JSInvokable]
+    public async Task OnChanged(string html)
+    {
+        current = html;
+        Value = html;
+        await ValueChanged.InvokeAsync(html);
+    }
+
+    /// <summary>Called by the editor script when a picture is chosen.</summary>
+    [JSInvokable]
+    public Task OnPictureAdded(string url, string name) => PictureAdded.InvokeAsync((url, name));
+
+    /// <summary>
+    /// Uploads the pictures chosen in the editor, which were kept in the browser until now, and puts their private token links in the text.
+    /// Call it when the form is saved, once the form is valid. Returns the problem to show, or null when all went well. The text is
+    /// unchanged on a problem, so the person can try again.
+    /// </summary>
+    public async Task<string?> FlushAsync()
+    {
+        var html = Value;
+        if (!ready || string.IsNullOrEmpty(html) || !await JS.InvokeAsync<bool>("appHtmlEditor.hasPending", html)) return null;
+        var result = await JS.InvokeAsync<FlushResult>("appHtmlEditor.flush", html, EditorFileEndpoints.UrlFor(UploadScope));
+        if (result.Error is not null) return result.Error;
+        Value = result.Html;
+        await ValueChanged.InvokeAsync(result.Html);
+        // The open editor still shows the chosen files from the browser. Build it again from the text with the links.
+        await JS.InvokeVoidAsync("appHtmlEditor.destroy", holderId);
+        await JS.InvokeVoidAsync("appHtmlEditor.create", holderId, self ??= DotNetObjectReference.Create(this), result.Html, Height);
+        return null;
+    }
+
+    /// <summary>The person cancelled: forget the files chosen and not saved.</summary>
+    public async Task DiscardAsync()
+    {
+        try { await JS.InvokeVoidAsync("appHtmlEditor.discard"); }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException) { }
+    }
+
+    /// <summary>Copies the text to the clipboard, as rich text and as plain text, and shows a message.</summary>
+    public async Task CopyAsync()
+    {
+        if (await JS.InvokeAsync<bool>("appHtmlEditor.copy", holderId)) Messages.Success("Copied.");
+        else Messages.Warning("Could not copy. Allow the clipboard for this site, or select the text and copy it.");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        self?.Dispose();
+        try { await JS.InvokeVoidAsync("appHtmlEditor.destroy", holderId); }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException) { }
+    }
+}

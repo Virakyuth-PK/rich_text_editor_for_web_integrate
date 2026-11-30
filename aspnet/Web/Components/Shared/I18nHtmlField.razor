@@ -1,0 +1,156 @@
+@* A translated rich text: a tab for each language (English, Khmer, Chinese) and a HtmlEditor under it. It edits one dictionary of language to
+   HTML, like I18nTextField does for plain text. A blank language is left out of the dictionary.
+     <I18nHtmlField @ref="field" Label="Answer" UploadScope="help" @bind-Value="form.AnswerHtml" />
+   Pictures are chosen from the computer and are NOT uploaded while the person writes (see HtmlEditor). A picture chosen in one language is added at
+   the end of the other two. When the form is saved, call FlushAsync() first: it uploads the pictures of every language, and gives each text the
+   private token links. Then turn the token links into stored ones before the text is stored: StoredFileHtml.ToStored(html, signer).
+   On cancel, call DiscardAsync(). *@
+@inject IJSRuntime JS
+@inject IMessageService Messages
+
+<FormItem Label="@Label" Required="Required" Tooltip="@Tooltip">
+    <div class="app-i18n-field">
+        <div class="app-i18n-tabs" role="tablist" aria-label="@($"{Label} language")">
+            @foreach (var (code, name) in Languages)
+            {
+                var language = code;
+                var selected = language == current;
+                <button type="button" role="tab" class="app-i18n-tab" aria-selected="@(selected ? "true" : "false")" tabindex="@(selected ? 0 : -1)"
+                        @onclick="() => current = language">
+                    @name
+                    <span class="@DotClass(language)" aria-hidden="true"></span>
+                    <span class="app-i18n-sr">@(Has(language) ? "has text" : "empty")</span>
+                </button>
+            }
+            @* The tools of the open language sit at the right of the tabs, in the same row. *@
+            <span class="app-i18n-translate">
+                @if (current == "en")
+                {
+                    <span title="Open the Khmer or the Chinese tab: the English text is translated into the language of the open tab."><Button Size="@ButtonSize.Small" Disabled><Icon Type="translation" /> Translate with Google</Button></span>
+                }
+                else if (EnglishText().Length == 0)
+                {
+                    <span title="Write the English text first."><Button Size="@ButtonSize.Small" Disabled><Icon Type="translation" /> Translate with Google</Button></span>
+                }
+                else
+                {
+                    <a class="ant-btn ant-btn-sm" href="@FullLink()" data-text="@EnglishText()" data-to="@GoogleCodes[current]" target="google-translate" onclick="return window.appTranslate(this);"
+                       title="@TranslateTitle()">
+                        <Icon Type="translation" /> Translate with Google
+                    </a>
+                }
+                <Button Size="@ButtonSize.Small" OnClick="CopyAsync"><Icon Type="copy" /> Copy</Button>
+            </span>
+        </div>
+        @* One editor at a time. A new key (the language, and a counter after the pictures are uploaded) makes a new editor with that text. English is told
+           to the editor so the text selected in it is known to Translate. *@
+        <HtmlEditor @ref="editor" ShowCopy="false" Language="@current" @key="@($"{current}-{version}")" UploadScope="@UploadScope" Height="@Height" Value="@Get(current)" ValueChanged="@((string? html) => Set(current, html))" PictureAdded="AddPictureToOthers" />
+    </div>
+</FormItem>
+
+@code {
+    private static readonly (string Code, string Name)[] Languages = [("en", "English"), ("km", "Khmer"), ("zh", "Chinese")];
+
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string? Tooltip { get; set; }
+    [Parameter] public bool Required { get; set; }
+    /// <summary>Where the text belongs, for the upload permission and folder. See EditorFileScopes.</summary>
+    [Parameter, EditorRequired] public string UploadScope { get; set; } = "";
+    /// <summary>The height of the editor in pixels.</summary>
+    [Parameter] public int Height { get; set; } = 320;
+    [Parameter] public Dictionary<string, string>? Value { get; set; }
+    [Parameter] public EventCallback<Dictionary<string, string>?> ValueChanged { get; set; }
+
+    private sealed record FlushResult(string Html, string? Error);
+
+    private string current = "en";
+    private int version;
+    private HtmlEditor? editor;
+
+    private Task CopyAsync() => editor is null ? Task.CompletedTask : editor.CopyAsync();
+
+    private string Get(string language) => Value is not null && Value.TryGetValue(language, out var text) ? text : "";
+
+    private bool Has(string language) => !string.IsNullOrWhiteSpace(Get(language));
+
+    private string DotClass(string language) =>
+        Has(language) ? "app-i18n-dot app-i18n-dot-filled" : language == "en" && Required ? "app-i18n-dot app-i18n-dot-required" : "app-i18n-dot";
+
+    /// <summary>
+    /// Uploads the pictures chosen in any language, which were kept in the browser until now, and puts their private token links in the texts.
+    /// Call it when the form is saved, once the form is valid. Returns the problem to show, or null when all went well. A text is unchanged on a
+    /// problem, so the person can try again.
+    /// </summary>
+    public async Task<string?> FlushAsync()
+    {
+        if (Value is null) return null;
+        var copy = new Dictionary<string, string>(Value);
+        var changed = false;
+        foreach (var (language, html) in Value)
+        {
+            if (!await JS.InvokeAsync<bool>("appHtmlEditor.hasPending", html)) continue;
+            var result = await JS.InvokeAsync<FlushResult>("appHtmlEditor.flush", html, MAM.SuperAppCustomer.Web.Infrastructure.EditorFileEndpoints.UrlFor(UploadScope));
+            if (result.Error is not null) return result.Error;
+            copy[language] = result.Html;
+            changed = true;
+        }
+        if (!changed) return null;
+        Value = copy;
+        await ValueChanged.InvokeAsync(copy);
+        // The open editor still shows the chosen files from the browser. Build it again from the text with the links.
+        version++;
+        StateHasChanged();
+        return null;
+    }
+
+    /// <summary>The person cancelled: forget the files chosen and not saved.</summary>
+    public async Task DiscardAsync()
+    {
+        try { await JS.InvokeVoidAsync("appHtmlEditor.discard"); }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException) { }
+    }
+
+    // Translate goes to the language of the open tab (Khmer tab: Khmer, Chinese tab: Chinese). The text is the part of the English text that is selected, or
+    // all of it when nothing is selected. The script (appTranslate) picks the selection when the person clicks; the link below holds the whole English text
+    // for a browser that blocks the window. The text is in the address, so a long text is copied instead (the script does that).
+    private static readonly Dictionary<string, string> GoogleCodes = new() { ["en"] = "en", ["km"] = "km", ["zh"] = "zh-CN" };
+
+    private string EnglishText()
+    {
+        var withBreaks = System.Text.RegularExpressions.Regex.Replace(Get("en"), @"</(p|div|li|h[1-6])>|<br\s*/?>", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var plain = System.Text.RegularExpressions.Regex.Replace(withBreaks, "<[^>]*>", "");
+        return System.Net.WebUtility.HtmlDecode(plain).Trim();
+    }
+
+    private string FullLink() =>
+        $"https://translate.google.com/?sl=en&tl={GoogleCodes[current]}&text={Uri.EscapeDataString(EnglishText().Length > 1500 ? "" : EnglishText())}&op=translate";
+
+    private string TranslateTitle() =>
+        $"Translates the English text into {Languages.First(item => item.Code == current).Name}. Select part of the English text first to translate only that part; with nothing selected the whole English text is translated. Copy the result back into this tab.";
+
+    // A picture chosen in one language is the same picture in all three: it goes at the end of the text of the other languages. The file is
+    // uploaded once when the form is saved (the script remembers the upload of each picture).
+    private Task AddPictureToOthers((string Url, string Name) picture)
+    {
+        var copy = new Dictionary<string, string>(Value ?? []);
+        foreach (var (language, _) in Languages)
+        {
+            if (language == current || (copy.TryGetValue(language, out var text) && text.Contains(picture.Url, StringComparison.Ordinal))) continue;
+            var tag = $"<p><img src=\"{picture.Url}\" alt=\"{System.Net.WebUtility.HtmlEncode(picture.Name)}\"></p>";
+            copy[language] = (copy.TryGetValue(language, out var existing) ? existing : "") + tag;
+        }
+        Value = copy;
+        return ValueChanged.InvokeAsync(copy);
+    }
+
+    private Task Set(string language, string? html)
+    {
+        // An empty editor leaves a paragraph or a line break behind. Count it as empty.
+        var empty = string.IsNullOrWhiteSpace(System.Text.RegularExpressions.Regex.Replace(html ?? "", @"<(?!img|video|iframe|a\b)[^>]*>|&nbsp;", ""));
+        var copy = new Dictionary<string, string>(Value ?? []);
+        if (empty) copy.Remove(language);
+        else copy[language] = html!.Trim();
+        Value = copy;
+        return ValueChanged.InvokeAsync(copy.Count > 0 ? copy : null);
+    }
+}
