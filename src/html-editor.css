@@ -1,0 +1,91 @@
+/* The rich text editor of the portal (see js/html-editor.js): a rounded box, a light one-line toolbar, a brand ring on focus, a footer with the count.
+   The colours follow the theme of the portal (light and dark) through the Ant Design variables, with the light values as the fallback. */
+.app-html-editor { width: 100%; }
+:where(.app-rte, .app-rte-pop) {
+    --rte-bg: var(--ant-color-bg-container, #fff);
+    --rte-text: var(--ant-color-text, #1f1f1f);
+    --rte-muted: var(--ant-color-text-tertiary, #8c8c8c);
+    --rte-line: var(--ant-color-border-secondary, #f0f0f0);
+    --rte-border: var(--ant-color-border, #d9d9d9);
+    --rte-soft: var(--ant-color-fill-quaternary, #f5f5f5);
+    --rte-brand: var(--app-primary, #A62B28);
+    --rte-brand-soft: rgba(166, 43, 40, .12);
+}
+.app-rte {
+    position: relative; background: var(--rte-bg); color: var(--rte-text); border: 1px solid var(--rte-border); border-radius: 12px; overflow: hidden;
+    transition: border-color .15s, box-shadow .15s;
+}
+.app-rte:focus-within { border-color: var(--rte-brand); box-shadow: 0 0 0 2px var(--rte-brand-soft); }
+
+/* Toolbar: one line, scrolls sideways on a narrow screen. */
+.rte-bar { display: flex; gap: 2px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--rte-line); overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
+.rte-bar button {
+    border: 0; background: none; min-width: 30px; height: 28px; border-radius: 6px; color: var(--rte-muted); cursor: pointer; font: inherit; font-size: 14px;
+    display: inline-grid; place-items: center; padding: 0 4px; flex: none;
+}
+.rte-bar button:hover { background: var(--rte-soft); color: var(--rte-text); }
+.rte-bar button.on { background: var(--rte-brand-soft); color: var(--rte-brand); }
+.rte-bar select { border: 0; background: none; font: inherit; font-size: 13px; color: var(--rte-text); cursor: pointer; padding: 4px 2px; max-width: 120px; flex: none; }
+.rte-bar select option { color: #1f1f1f; }
+.rte-fs { border: 1px solid var(--rte-border); border-radius: 5px; padding: 0 6px; font-size: 12.5px; min-width: 28px; text-align: center; flex: none; }
+.rte-sep { width: 1px; height: 20px; background: var(--rte-border); margin: 0 6px; flex: none; }
+.rte-color { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; gap: 2px; font-size: 14px; }
+.rte-color i { display: block; width: 14px; height: 3px; border-radius: 2px; background: var(--rte-border); }
+
+/* The writing area. */
+.rte-body { position: relative; padding: 14px 18px; overflow: auto; outline: 0; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
+.rte-body.is-empty::before { content: attr(data-ph); color: var(--rte-muted); position: absolute; pointer-events: none; }
+.rte-body h1 { font-size: 24px; margin: .3em 0; } .rte-body h2 { font-size: 19px; margin: .3em 0; } .rte-body h3 { font-size: 16.5px; margin: .3em 0; }
+.rte-body h1, .rte-body h2, .rte-body h3 { line-height: 1.3; font-weight: 600; }
+.rte-body p { margin: 0 0 .7em; }
+.rte-body blockquote { margin: .7em 0; padding: .3em 0 .3em 14px; border-left: 4px solid var(--rte-border); color: var(--rte-muted); }
+.rte-body ul, .rte-body ol { margin: 0 0 .7em; padding-left: 1.6em; }
+.rte-body code { background: var(--rte-soft); border-radius: 4px; padding: 0 5px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+.rte-body a { color: var(--rte-brand); }
+.rte-body hr { border: 0; border-top: 1px solid var(--rte-border); margin: 1em 0; }
+.rte-body img { max-width: 100%; height: auto; border-radius: 6px; cursor: pointer; vertical-align: bottom; }
+
+/* Footer: a hint at the left, the count at the right. */
+.rte-foot { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--rte-line); padding: 8px 14px; font-size: 12.5px; color: var(--rte-muted); }
+.rte-grow { flex: 1; }
+.rte-hint { display: inline-flex; align-items: center; gap: 6px; }
+.rte-k { border: 1px solid var(--rte-border); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; min-width: 20px; text-align: center; font: 11px ui-monospace, Menlo, monospace; background: var(--rte-soft); color: var(--rte-text); }
+.rte-bad { color: #cf1322; }
+.rte-foot [hidden] { display: none; }
+
+/* Picture frame with four corners to drag. */
+.rte-imgsel { position: absolute; z-index: 5; border: 2px solid var(--rte-brand); pointer-events: none; border-radius: 4px; }
+.rte-imgsel[hidden] { display: none; }
+.rte-imgsel i { position: absolute; width: 12px; height: 12px; background: var(--rte-bg); border: 2px solid var(--rte-brand); border-radius: 3px; pointer-events: auto; touch-action: none; }
+.rte-imgsel i[data-c="tl"] { left: -7px; top: -7px; cursor: nwse-resize; } .rte-imgsel i[data-c="tr"] { right: -7px; top: -7px; cursor: nesw-resize; }
+.rte-imgsel i[data-c="bl"] { left: -7px; bottom: -7px; cursor: nesw-resize; } .rte-imgsel i[data-c="br"] { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.rte-imgsel b { position: absolute; left: 50%; top: -26px; transform: translateX(-50%); background: #1f1f1f; color: #fff; font: 11px system-ui; padding: 2px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+
+/* The parts that float over the page: tooltip, colour palette, link box and the "/" menu. */
+.app-rte-pop[hidden] { display: none; }
+.rte-tip {
+    position: fixed; z-index: 1200; background: #1f1f1f; color: #fff; font: 12.5px/1.3 system-ui, sans-serif; padding: 6px 10px; border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .25); pointer-events: none; white-space: nowrap; display: flex; gap: 10px; align-items: center;
+}
+.rte-keys { display: inline-flex; gap: 3px; }
+.rte-tip kbd { font: 11px ui-monospace, Menlo, monospace; background: rgba(255, 255, 255, .18); border-radius: 4px; padding: 1px 5px; color: inherit; }
+.rte-palette, .rte-linkbox, .rte-slash {
+    position: fixed; z-index: 1200; background: var(--rte-bg); color: var(--rte-text); border: 1px solid var(--rte-border); border-radius: 12px;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, .22); padding: 10px;
+}
+.rte-palette { width: 196px; display: grid; gap: 8px; }
+.rte-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.rte-swatch { width: 28px; height: 28px; border-radius: 7px; border: 1px solid rgba(0, 0, 0, .15); cursor: pointer; padding: 0; }
+.rte-swatch:hover { outline: 2px solid var(--rte-brand); outline-offset: 1px; }
+.rte-none, .rte-apply { border: 1px solid var(--rte-border); background: var(--rte-soft); color: var(--rte-text); border-radius: 7px; padding: 5px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.rte-apply { background: var(--rte-brand); border-color: var(--rte-brand); color: #fff; }
+.rte-custom { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--rte-muted); }
+.rte-custom input { width: 44px; height: 26px; border: 1px solid var(--rte-border); border-radius: 6px; padding: 0; background: none; cursor: pointer; }
+.rte-linkbox { display: flex; gap: 8px; align-items: center; width: 340px; max-width: calc(100vw - 16px); }
+.rte-linkbox input { flex: 1; min-width: 0; border: 1px solid var(--rte-border); border-radius: 7px; padding: 5px 8px; font: inherit; font-size: 13px; background: var(--rte-bg); color: var(--rte-text); outline: 0; }
+.rte-linkbox input:focus { border-color: var(--rte-brand); }
+.rte-slash { width: 260px; max-height: 270px; overflow: auto; padding: 6px; }
+.rte-item { display: flex; gap: 12px; align-items: center; padding: 7px 10px; border-radius: 7px; cursor: pointer; font-size: 14px; }
+.rte-item i { font-style: normal; width: 24px; font-size: 12px; font-weight: 700; color: var(--rte-muted); text-align: center; }
+.rte-item.on { background: var(--rte-soft); }
+

@@ -1,0 +1,10 @@
+{
+  "name": "rich-text-editor-for-web",
+  "version": "0.1.0",
+  "description": "A light rich text editor for any web page: toolbar, slash menu, picture resize, deferred private picture upload, copy with pictures, three-language helper.",
+  "main": "src/html-editor.js",
+  "files": ["src"],
+  "license": "UNLICENSED",
+  "private": true,
+  "keywords": ["rich-text", "editor", "contenteditable", "wysiwyg"]
+}

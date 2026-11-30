@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rich text editor: three languages</title>
+<!-- One text in English, Khmer and Chinese, in plain JavaScript (no framework): a tab for each language and one editor under the tabs.
+       - A picture chosen in one language is added to the other two. It is uploaded once, on Save.
+       - Translate with Google translates the English text into the language of the open tab. Select part of the English text first to translate only that part.
+       - Copy copies the open tab with its pictures. -->
+<link rel="stylesheet" href="../../src/html-editor.css">
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #f5f5f5; color: #1f1f1f; padding: 24px 16px; }
+  .wrap { max-width: 920px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .tabs { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid #d9d9d9; margin-bottom: 10px; flex-wrap: wrap; }
+  .tab { border: 0; background: none; padding: 8px 14px; cursor: pointer; font: inherit; color: #8c8c8c; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab[aria-selected="true"] { color: #A62B28; border-bottom-color: #A62B28; font-weight: 600; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 6px; border: 2px solid #d97706; }
+  .dot.filled { background: #16a34a; border-color: #16a34a; }
+  .tools { margin-left: auto; display: flex; gap: 8px; }
+  .btn { border: 1px solid #d9d9d9; background: #fff; border-radius: 8px; padding: 4px 12px; cursor: pointer; font: inherit; font-size: 13px; color: #1f1f1f; text-decoration: none; display: inline-block; }
+  .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+  .btn.primary { background: #A62B28; border-color: #A62B28; color: #fff; }
+  .row { display: flex; gap: 8px; margin: 14px 0; align-items: center; }
+  pre { background: #fff; border: 1px solid #d9d9d9; border-radius: 10px; padding: 12px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; word-break: break-all; min-height: 60px; }
+  .muted { color: #8c8c8c; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Rich text editor: three languages</h1>
+
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="tools" id="tools" style="margin:-4px 0 8px;justify-content:flex-end"></div>
+  <div id="holder" class="app-html-editor"></div>
+
+  <div class="row">
+    <button class="btn primary" id="save">Save</button>
+    <button class="btn" id="cancel">Cancel</button>
+    <span class="muted" id="status"></span>
+  </div>
+  <pre id="out">The saved text appears here.</pre>
+</div>
+
+<script src="config.js" onerror="window.RTE_CONFIG = window.RTE_CONFIG || { uploadUrl: '', saveUrl: '' }"></script>
+<script src="../../src/google-translate.js"></script>
+<script src="../../src/html-editor.js"></script>
+<script>
+  const LANGS = [["en", "English"], ["km", "Khmer"], ["zh", "Chinese"]];
+  const GOOGLE = { en: "en", km: "km", zh: "zh-CN" };
+  const config = window.RTE_CONFIG || { uploadUrl: "", saveUrl: "" };
+  const texts = { en: "<p>Our office is open Monday to Friday, 8:00 to 17:00.</p>", km: "", zh: "" };
+  let current = "en";
+
+  const $ = (id) => document.getElementById(id);
+  const has = (code) => (texts[code] || "").replace(/<(?!img)[^>]*>|&nbsp;/g, "").trim() !== "";
+
+  // The English text as plain text, for Google.
+  function englishPlain() {
+    const box = document.createElement("div");
+    box.innerHTML = (texts.en || "").replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "\n");
+    return box.textContent.trim();
+  }
+
+  function drawTabs() {
+    $("tabs").innerHTML = LANGS.map(([code, name]) =>
+      `<button class="tab" role="tab" data-code="${code}" aria-selected="${code === current}">${name}<span class="dot ${has(code) ? "filled" : ""}"></span></button>`).join("");
+  }
+
+  // Translate goes to the language of the open tab. The script (appTranslate) uses the selected English text, or all of it.
+  function drawTools() {
+    const english = englishPlain();
+    const ok = current !== "en" && english.length > 0;
+    const hint = current === "en" ? "Open the Khmer or the Chinese tab: the English text is translated into the open tab." : english ? "" : "Write the English text first.";
+    const href = `https://translate.google.com/?sl=en&tl=${GOOGLE[current]}&op=translate`;
+    $("tools").innerHTML =
+      (ok ? `<a class="btn" href="${href}" target="google-translate" data-text="${english.replace(/"/g, "&quot;")}" data-to="${GOOGLE[current]}" onclick="return window.appTranslate(this);" title="Select part of the English text first to translate only that part.">Translate with Google</a>`
+          : `<span class="btn" aria-disabled="true" title="${hint}">Translate with Google</span>`) +
+      `<button class="btn" id="copy">Copy</button>`;
+    $("copy").onclick = async () => { $("status").textContent = (await appHtmlEditor.copy("holder")) ? "Copied." : "Could not copy. Allow the clipboard for this page."; };
+  }
+
+  // The page that owns the editor.
+  const host = {
+    onChange(html) { texts[current] = html; drawTabs(); drawTools(); },
+    // The same picture in all three languages: add it to the text of the other languages.
+    onPicture(url, name) {
+      LANGS.forEach(([code]) => {
+        if (code === current || (texts[code] || "").includes(url)) return;
+        texts[code] = (texts[code] || "") + `<p><img src="${url}" alt="${name.replace(/"/g, "&quot;")}"></p>`;
+      });
+      drawTabs();
+    }
+  };
+
+  function show(code) {
+    appHtmlEditor.destroy("holder");
+    current = code;
+    $("holder").setAttribute("data-lang", code); // so the text selected in English is known to Translate
+    appHtmlEditor.create("holder", host, texts[code] || "", 300);
+    drawTabs(); drawTools();
+  }
+
+  $("tabs").addEventListener("click", (e) => { const tab = e.target.closest(".tab"); if (tab) show(tab.dataset.code); });
+
+  $("save").onclick = async () => {
+    $("status").textContent = "Saving…";
+    const result = {};
+    LANGS.forEach(([code]) => { if (has(code)) result[code] = texts[code]; });
+    // Upload the pictures chosen and not uploaded yet, once each, and put their links in the texts.
+    if (config.uploadUrl) {
+      for (const code of Object.keys(result)) {
+        if (!appHtmlEditor.hasPending(result[code])) continue;
+        const flushed = await appHtmlEditor.flush(result[code], config.uploadUrl);
+        if (flushed.error) { $("status").textContent = flushed.error; return; }
+        result[code] = texts[code] = flushed.html;
+      }
+    }
+    if (config.saveUrl) {
+      const response = await fetch(config.saveUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: result }) });
+      const saved = await response.json();
+      $("out").textContent = JSON.stringify(saved, null, 2);
+      $("status").textContent = response.ok ? "Saved." : "The server refused the text.";
+      if (response.ok) { appHtmlEditor.discard(); show(current); }
+    } else {
+      $("out").textContent = JSON.stringify(result, null, 2);
+      $("status").textContent = "No server configured (config.js): showing the texts only.";
+    }
+  };
+
+  $("cancel").onclick = () => { appHtmlEditor.discard(); $("status").textContent = "Pictures that were not saved are forgotten."; };
+
+  show("en");
+</script>
+</body>
+</html>
